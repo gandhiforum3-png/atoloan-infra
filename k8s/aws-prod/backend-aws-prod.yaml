@@ -61,7 +61,6 @@ data:
   AUTH_MODE: "token"
   AUTH_ISSUER: "https://auth.atoloans.com"
   AUTH_AUDIENCE: "atoloans-api"
-  SES_FROM_EMAIL: "no-reply@atoloans.com"
   # atoloans-rate-sheets in-cluster (behind /ratesheetuploader and /update)
   RATE_SHEET_SERVICE_URL: "http://atoloan-rate-sheets.atoloan-rate-sheets-prod.svc.cluster.local"
   ACCEPT_SHARED_SERVICE_TOKEN: "false"
