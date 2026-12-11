@@ -30,6 +30,15 @@ resource "aws_route53_record" "atoloans_api" {
   records = [aws_eip.atoloan_k8s_prod.public_ip]
 }
 
+# auth.atoloans.com → the same ingress: Hydra's public endpoints + atoloans-auth's sign-in pages
+resource "aws_route53_record" "atoloans_auth" {
+  zone_id = data.aws_route53_zone.atoloans.zone_id
+  name    = "auth.atoloans.com"
+  type    = "A"
+  ttl     = 300
+  records = [aws_eip.atoloan_k8s_prod.public_ip]
+}
+
 # postgres.atoloans.com → RDS endpoint (CNAME alias)
 # If RDS is ever recreated, update only this record — nothing else changes.
 resource "aws_route53_record" "atoloans_postgres" {

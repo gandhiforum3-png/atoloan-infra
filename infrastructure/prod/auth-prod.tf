@@ -1,0 +1,56 @@
+# ── atoloans-auth (prod): Ory Hydra + atoloans-auth + oauth2-proxy (auth plan step 2e) ──
+# Every secret the auth stack needs, generated here and stored in one Secrets
+# Manager secret that k8s/aws-prod/auth-aws-prod.yaml syncs into the cluster.
+#
+# One-time database setup on the existing RDS (Terraform has no Postgres provider
+# here), run once with the master credentials before the first deploy:
+#   CREATE ROLE hydra LOGIN PASSWORD '<HYDRA_DB_PASSWORD from atoloan/prod/auth>';
+#   CREATE DATABASE hydra OWNER hydra;
+#   REVOKE ALL ON DATABASE hydra FROM PUBLIC;
+
+resource "random_password" "auth_prod" {
+  for_each = toset([
+    "hydra_db_password",
+    "hydra_system_secret",
+    "customer_web_client_secret",
+    "dealer_web_client_secret",
+    "customer_auth_secret",
+    "auth_to_dealer_hub",
+  ])
+  length  = 48
+  special = false # they go into URLs (the DSN) and headers
+}
+
+# oauth2-proxy cookie secrets must be exactly 32 bytes (AES-256): 32 random characters
+resource "random_password" "auth_prod_cookie" {
+  for_each = toset(["customer", "dealer"])
+  length   = 32
+  special  = false
+}
+
+resource "aws_secretsmanager_secret" "auth_prod" {
+  name        = "atoloan/prod/auth"
+  description = "atoloans-auth, Hydra and oauth2-proxy secrets for prod (managed by Terraform)"
+  tags = {
+    Environment = "prod"
+    Project     = "atoloan"
+    Service     = "auth"
+  }
+}
+
+resource "aws_secretsmanager_secret_version" "auth_prod" {
+  secret_id = aws_secretsmanager_secret.auth_prod.id
+  secret_string = jsonencode({
+    HYDRA_DB_PASSWORD            = random_password.auth_prod["hydra_db_password"].result
+    HYDRA_DSN                    = "postgres://hydra:${random_password.auth_prod["hydra_db_password"].result}@postgres.atoloans.com:5432/hydra?sslmode=require"
+    HYDRA_SYSTEM_SECRET          = random_password.auth_prod["hydra_system_secret"].result
+    CUSTOMER_WEB_CLIENT_SECRET   = random_password.auth_prod["customer_web_client_secret"].result
+    DEALER_WEB_CLIENT_SECRET     = random_password.auth_prod["dealer_web_client_secret"].result
+    CUSTOMER_PROXY_COOKIE_SECRET = random_password.auth_prod_cookie["customer"].result
+    DEALER_PROXY_COOKIE_SECRET   = random_password.auth_prod_cookie["dealer"].result
+    # Must equal atoloan-backend's CUSTOMER_AUTH_SECRET while both issue sign-in codes
+    CUSTOMER_AUTH_SECRET = random_password.auth_prod["customer_auth_secret"].result
+    # atoloans-auth's TOKEN_TO_DEALER_HUB = dealer-hub's TOKEN_FROM_AUTH
+    TOKEN_AUTH_TO_DEALER_HUB = random_password.auth_prod["auth_to_dealer_hub"].result
+  })
+}

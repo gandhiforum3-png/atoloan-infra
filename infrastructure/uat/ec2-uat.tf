@@ -9,7 +9,7 @@ variable "key_pair_name" {
 variable "your_ip" {
   description = "Your public IP for SSH and kubectl access (e.g. 1.2.3.4/32)"
   type        = string
-  default     = "0.0.0.0/0"   # ← replace with your IP for security e.g. "1.2.3.4/32"
+  default     = "0.0.0.0/0" # ← replace with your IP for security e.g. "1.2.3.4/32"
 }
 
 variable "key_path" {
@@ -114,8 +114,18 @@ resource "aws_instance" "atoloan_k8s_uat_server" {
   # Pinned (not data.aws_ami.ubuntu.id) — most_recent AMI lookups drift over
   # time as Canonical publishes patches, which forces a destroy+recreate of
   # this instance on the next unrelated apply. Update deliberately if needed.
-  ami                    = "ami-0cf6185a5bb26f705" # matches currently running instance, pinned 2026-07-02
-  instance_type          = "t3.small"
+  ami           = "ami-0cf6185a5bb26f705" # matches currently running instance, pinned 2026-07-02
+  instance_type = "t3.small"
+
+  # IMDSv2 only, and the token can't leave the node (hop limit 1): a pod can't
+  # read the node role's credentials. External Secrets runs on the host network
+  # so it still can:
+  # do that first (k8s/auth-template/ROLLOUT.md, step 1).
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
   key_name               = var.key_pair_name
   subnet_id              = aws_subnet.atoloan_uat_public_a.id
   vpc_security_group_ids = [aws_security_group.atoloan_k8s_uat.id]
@@ -181,8 +191,18 @@ resource "aws_instance" "atoloan_k8s_uat_server" {
 
 resource "aws_instance" "atoloan_k8s_uat_agent" {
   # Pinned (not data.aws_ami.ubuntu.id) — see comment on atoloan_k8s_uat_server above.
-  ami                    = "ami-0cf6185a5bb26f705" # matches currently running instance, pinned 2026-07-02
-  instance_type          = "t3.small"
+  ami           = "ami-0cf6185a5bb26f705" # matches currently running instance, pinned 2026-07-02
+  instance_type = "t3.small"
+
+  # IMDSv2 only, and the token can't leave the node (hop limit 1): a pod can't
+  # read the node role's credentials. External Secrets runs on the host network
+  # so it still can:
+  # do that first (k8s/auth-template/ROLLOUT.md, step 1).
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
   key_name               = var.key_pair_name
   subnet_id              = aws_subnet.atoloan_uat_public_b.id
   vpc_security_group_ids = [aws_security_group.atoloan_k8s_uat.id]
