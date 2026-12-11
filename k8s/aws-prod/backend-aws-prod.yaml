@@ -41,58 +41,6 @@ spec:
         property: PGDATABASE
 
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: atoloan-openai-secret
-  namespace: atoloan-backend-prod
-spec:
-  refreshInterval: 1h
-  secretStoreRef:
-    name: secret-store
-    kind: ClusterSecretStore
-  target:
-    name: atoloan-openai-secret
-    creationPolicy: Owner
-  data:
-    - secretKey: ANTHROPIC_API_KEY
-      remoteRef:
-        key: atoloan/openai
-        property: ANTHROPIC_API_KEY
-
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: atoloan-sevencredit-secret
-  namespace: atoloan-backend-prod
-spec:
-  refreshInterval: 1h
-  secretStoreRef:
-    name: secret-store
-    kind: ClusterSecretStore
-  target:
-    name: atoloan-sevencredit-secret
-    creationPolicy: Owner
-  data:
-    - secretKey: SEVENCREDIT_ACCOUNT
-      remoteRef:
-        key: atoloan/sevencredit
-        property: SEVENCREDIT_ACCOUNT
-    - secretKey: SEVENCREDIT_PASSWORD
-      remoteRef:
-        key: atoloan/sevencredit
-        property: SEVENCREDIT_PASSWORD
-    - secretKey: SEVENCREDIT_CLIENT_ID
-      remoteRef:
-        key: atoloan/sevencredit
-        property: SEVENCREDIT_CLIENT_ID
-    - secretKey: SEVENCREDIT_CLIENT_SECRET
-      remoteRef:
-        key: atoloan/sevencredit
-        property: SEVENCREDIT_CLIENT_SECRET
-
----
 # ─────────────────────────────────────────────────────────────────────────────
 # ConfigMap — non-secret configuration (prod-aws)
 # Note: PGHOST / PGPORT / PGDATABASE come from the postgres secret in prod
@@ -105,13 +53,12 @@ metadata:
   namespace: atoloan-backend-prod
 data:
   APP_ENV: "prod"
-  SEVENCREDIT_ENV: "test"
   CORS_ORIGINS: "https://atoloans.com,https://www.atoloans.com"
   AWS_REGION: "us-east-2"
   S3_BUCKET_NAME: "atoloan-user-documents-prod"
-  # Customer routes accept the gateway's access token as well as the old session cookie
-  # (auth plan step 3). "token" once the customer site has switched over (step 3d).
-  AUTH_MODE: "both"
+  # Customer routes take the gateway's access token only (auth plan step 3d). Images from
+  # after the cookie sign-in's removal ignore AUTH_MODE; older ones need "token".
+  AUTH_MODE: "token"
   AUTH_ISSUER: "https://auth.atoloans.com"
   AUTH_AUDIENCE: "atoloans-api"
   SES_FROM_EMAIL: "no-reply@atoloans.com"
@@ -265,31 +212,6 @@ spec:
                 secretKeyRef:
                   name: atoloan-postgres-secret
                   key: PGDATABASE
-            - name: ANTHROPIC_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-openai-secret
-                  key: ANTHROPIC_API_KEY
-            - name: SEVENCREDIT_ACCOUNT
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_ACCOUNT
-            - name: SEVENCREDIT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_PASSWORD
-            - name: SEVENCREDIT_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_CLIENT_ID
-            - name: SEVENCREDIT_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_CLIENT_SECRET
 
           volumeMounts:
             - name: upload-pdfs

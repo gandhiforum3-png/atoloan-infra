@@ -67,10 +67,9 @@ B="docker build --secret id=github_token,env=AUTH_CLIENT_READ_TOKEN"
 $B -t gandhiforum3/atoloan-rate-sheets:<env> .                         # atoloans-rate-sheets
 $B -t gandhiforum3/atoloan-bank-finder:<env> .                         # atoloans-bank-finder
 $B -t gandhiforum3/atoloan-dealer-hub:<env> .                          # atoloan-dealer-hub-backend
-docker build --build-arg VITE_API_URL=https://api.<domain> \
-  --build-arg VITE_AUTH_MODE=gateway -t gandhiforum3/atoloan-ui:<env> .            # atoloan-ui
+docker build --build-arg VITE_API_URL=https://api.<domain> -t gandhiforum3/atoloan-ui:<env> .  # atoloan-ui
 docker build --build-arg VITE_API_URL=https://dealer-api.<domain> \
-  --build-arg VITE_AUTH_MODE=gateway -t gandhiforum3/atoloan-dealer-ui:<env> .     # atoloan-dealer-ui
+  -t gandhiforum3/atoloan-dealer-ui:<env> .                                                  # atoloan-dealer-ui
 ```
 
 Push each with `docker push`. The dealer site's `VITE_CUSTOMER_SITE_URL` comes from its
@@ -93,7 +92,7 @@ This also:
 ## 5. Switch over
 
 ```bash
-kubectl apply -f k8s/aws-<env>/backend-aws-<env>.yaml        # auth-branch atoloan-api, AUTH_MODE=both
+kubectl apply -f k8s/aws-<env>/backend-aws-<env>.yaml        # auth-branch atoloan-api, gateway token only
 kubectl -n atoloan-backend-<env> rollout status deploy/atoloan-api
 kubectl apply -f k8s/aws-<env>/gateway-api-aws-<env>.yaml
 kubectl apply -f k8s/aws-<env>/gateway-bank-finder-aws-<env>.yaml
@@ -152,6 +151,9 @@ Customer side:
 - The old backend serves `/findback` and the old sign-in again.
 - The backend's added ConfigMap keys and secrets are harmless to the old image.
 - Its migrations only ever add columns and tables.
+- The old revision reads `atoloan-sevencredit-secret` and the OpenAI/Anthropic secrets in
+  `atoloan-backend-<env>`. The manifests no longer create them, but applying doesn't delete
+  them either: keep them until §9.
 
 Dealer side:
 - Delete `gateway-dealer-api-*` and `services-*`. Nothing else depends on them.
@@ -161,18 +163,21 @@ Dealer side:
 The same steps, with `prod`.
 
 Settle these first:
-- `SEVENCREDIT_ENV` is `test` in both atoloan-api-config and the bank-finder ConfigMap,
-  as prod runs today. Switching to live 700Credit pulls is a separate decision.
+- `SEVENCREDIT_ENV` is `test` in the bank-finder ConfigMap, as prod's atoloan-api had it.
+  Switching to live 700Credit pulls is a separate decision.
 - Prod's DNS (`auth`, `dealer-api`, `dealer`) is applied by the Terraform in §2.
 
-## Afterwards (cleanup, auth plan step 3d part 4)
+## 9. Once rollback is ruled out
 
-After UAT has run on the gateway for a while:
-1. Set `AUTH_MODE: "token"` for atoloan-api and bank-finder.
-2. Then remove the old cookie sign-in from:
-   - atoloan-backend: `/auth/request-code`, `/auth/verify-code`, `/auth/logout`;
-   - bank-finder: the cookie path;
-   - dealer-hub: `/auth/login`, `/auth/logout`, `dealerhub_session`;
-   - both UIs: cookie mode.
-3. Remove atoloan-api's 700Credit and Anthropic secrets. They now belong to bank-finder and
-   rate-sheets.
+The repos have no cookie sign-in any more (auth plan step 3d part 4): the images from §3
+take the gateway's token only, and the ConfigMaps' `AUTH_MODE: "token"` matters only to
+older images.
+
+When you no longer need §7's way back to the pre-switch images, delete the secrets only
+those images read:
+
+```bash
+kubectl -n atoloan-backend-<env> get externalsecret     # uat: openai, anthropic, sevencredit; prod: openai, sevencredit
+kubectl -n atoloan-backend-<env> delete externalsecret atoloan-openai-secret atoloan-sevencredit-secret
+kubectl -n atoloan-backend-uat delete externalsecret atoloan-anthropic-secret   # uat only
+```

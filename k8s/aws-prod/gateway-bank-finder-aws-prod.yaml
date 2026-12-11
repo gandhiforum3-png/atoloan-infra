@@ -3,7 +3,7 @@
 # must be on the API host: the customer site calls it there (VITE_BANK_FINDER_URL unset).
 #
 # Expects bank-finder deployed as Service atoloan-bank-finder (port 80) in namespace
-# atoloan-bank-finder-prod, with AUTH_MODE=both, AUTH_ISSUER=https://auth.atoloans.com.
+# atoloan-bank-finder-prod, with AUTH_ISSUER=https://auth.atoloans.com.
 # dealer-hub must call bank-finder in-cluster (BANK_FINDER_BASE_URL =
 # http://atoloan-bank-finder.atoloan-bank-finder-prod.svc.cluster.local): through this
 # host its service token would meet the customer gateway and get a 401.

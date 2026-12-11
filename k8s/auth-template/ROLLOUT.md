@@ -82,8 +82,8 @@ gateway (step 3c), and the service behind them accepts the access token.
 
 | File | Host and paths | Proxy | Needs first |
 |---|---|---|---|
-| `gateway-api-aws-<env>.yaml` | `api.<domain>`: `/me…` → atoloan-api | customer | atoloan-api from the `auth` branch with `AUTH_MODE=both` (in `backend-aws-<env>.yaml`) |
-| `gateway-bank-finder-aws-<env>.yaml` | `api.<domain>`: `/findback` → bank-finder | customer | bank-finder deployed as `atoloan-bank-finder` in `atoloan-bank-finder-<env>`, `AUTH_MODE=both`; dealer-hub calling it in-cluster |
+| `gateway-api-aws-<env>.yaml` | `api.<domain>`: `/me…` → atoloan-api | customer | atoloan-api from the `auth` branch (gateway token only) |
+| `gateway-bank-finder-aws-<env>.yaml` | `api.<domain>`: `/findback` → bank-finder | customer | bank-finder deployed as `atoloan-bank-finder` in `atoloan-bank-finder-<env>`; dealer-hub calling it in-cluster |
 | `gateway-dealer-api-aws-<env>.yaml` | `dealer-api.<domain>`: everything but `/public/`, `/hello` → dealer-hub | dealer | dealer-hub deployed as `atoloan-dealer-hub` in `atoloan-dealer-hub-<env>`; DNS for `dealer-api.<domain>` |
 
 ```bash
@@ -108,8 +108,8 @@ How it works:
   a regex. Prefix paths then also match longer names (`/me` matches `/meow`), which routes
   nothing new here.
 
-Rollback: `kubectl delete -f` the file. The routes go back to the open Ingress; services in
-`AUTH_MODE=both` still accept the old customer cookie.
+Rollback is the whole switch-over's (`../SWITCHOVER.md` §7): the services no longer have
+any other sign-in, so deleting a gateway file alone leaves its routes refusing everyone.
 
 ## Rollback
 
