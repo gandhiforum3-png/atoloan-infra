@@ -18,6 +18,10 @@ data:
   AUTH_MODE: "both"
   AUTH_ISSUER: "https://auth.uat.atoloan.com"
   AUTH_AUDIENCE: "atoloans-api"
+  SES_FROM_EMAIL: "no-reply@atoloans.com"
+  # atoloans-rate-sheets in-cluster (behind /ratesheetuploader and /update)
+  RATE_SHEET_SERVICE_URL: "http://atoloan-rate-sheets.atoloan-rate-sheets-uat.svc.cluster.local"
+  ACCEPT_SHARED_SERVICE_TOKEN: "false"
 
 ---
 # ─────────────────────────────────────────────────────────────────────────────
@@ -75,7 +79,7 @@ spec:
     spec:
       initContainers:
         - name: db-migrate
-          image: gandhiforum3/atoloan-api:uat-s3
+          image: gandhiforum3/atoloan-api:uat
           imagePullPolicy: Always
           command: ["python", "scripts/run_migrations.py"]
           envFrom:
@@ -117,7 +121,7 @@ spec:
 
       containers:
         - name: atoloan-api
-          image: gandhiforum3/atoloan-api:uat-s3
+          image: gandhiforum3/atoloan-api:uat
           imagePullPolicy: Always
 
           command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
@@ -129,6 +133,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: atoloan-api-config
+            # sign-in, Turnstile and service tokens (k8s/aws-uat/services-aws-uat.yaml)
+            - secretRef:
+                name: atoloan-api-auth
 
           # Secrets
           env:

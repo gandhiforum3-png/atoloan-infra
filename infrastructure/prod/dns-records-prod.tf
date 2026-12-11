@@ -49,6 +49,15 @@ resource "aws_route53_record" "atoloans_dealer_api" {
   records = [aws_eip.atoloan_k8s_prod.public_ip]
 }
 
+# dealer.atoloans.com → the same ingress: the dealer site (k8s/aws-prod/services-aws-prod.yaml)
+resource "aws_route53_record" "atoloans_dealer" {
+  zone_id = data.aws_route53_zone.atoloans.zone_id
+  name    = "dealer.atoloans.com"
+  type    = "A"
+  ttl     = 300
+  records = [aws_eip.atoloan_k8s_prod.public_ip]
+}
+
 # postgres.atoloans.com → RDS endpoint (CNAME alias)
 # If RDS is ever recreated, update only this record — nothing else changes.
 resource "aws_route53_record" "atoloans_postgres" {
