@@ -16,9 +16,10 @@ and the dealer site, for one environment.
   atoloan-backend-<env>         one more ExternalSecret for atoloan-api (atoloan-api-auth):
                                 its service tokens.
 
-Secrets: atoloan/<env>/service-tokens (one token per caller -> target pair) and
-atoloan/<env>/dealer-hub, both from infrastructure/<env>/services-<env>.tf; the
-shared atoloan database; atoloan/sevencredit; the Anthropic key; atoloan/<env>/auth.
+Secrets: each service's own Hydra client secret (AUTH_CLIENT_SECRET, from
+atoloan/<env>/auth: services call each other with Hydra service tokens, auth plan
+step 4); atoloan/<env>/dealer-hub (services-<env>.tf); the shared atoloan database;
+atoloan/sevencredit; the Anthropic key.
 
 Each service namespace denies all inbound traffic except from the callers listed.
 Images are tagged per environment (:uat, :prod): the UIs bake their URLs in at build.
@@ -217,7 +218,8 @@ def policies(app: str, ns: str, who: str, peers: list[str]) -> str:
 
 def render(env: str, cfg: dict) -> str:
     d = cfg["domain"]
-    tokens = f"atoloan/{env}/service-tokens"
+    auth = f"atoloan/{env}/auth"
+    issuer = f"https://auth.{d}"
     ns_backend = f"atoloan-backend-{env}"
     ns_rates = f"atoloan-rate-sheets-{env}"
     ns_finder = f"atoloan-bank-finder-{env}"
@@ -235,9 +237,9 @@ def render(env: str, cfg: dict) -> str:
         EXTRACT.format(name="postgres", ns=ns_rates, key=cfg["postgres_secret"]),
         pick("rate-sheets-secrets", ns_rates, [
             ("ANTHROPIC_API_KEY", anthropic_key, anthropic_prop),
-            ("TOKEN_FROM_BACKEND", tokens, "BACKEND_TO_RATE_SHEETS"),
         ]),
-        configmap("atoloan-rate-sheets", ns_rates, {"ACCEPT_SHARED_SERVICE_TOKEN": "false"}),
+        # checks atoloan-api's service tokens; calls no one, so no client of its own
+        configmap("atoloan-rate-sheets", ns_rates, {"AUTH_ISSUER": issuer}),
         service(env, "rate-sheets", ns_rates, secrets=["postgres", "rate-sheets-secrets"],
                 ready="/health/db", alive="/health", memory="512Mi"),
         policies("atoloan-rate-sheets", ns_rates, "atoloan-api", [PEER_NS.format(ns=ns_backend)]),
@@ -248,9 +250,8 @@ def render(env: str, cfg: dict) -> str:
         NAMESPACE.format(ns=ns_finder, pss="restricted"),
         EXTRACT.format(name="postgres", ns=ns_finder, key=cfg["postgres_secret"]),
         EXTRACT.format(name="sevencredit", ns=ns_finder, key="atoloan/sevencredit"),
-        pick("bank-finder-secrets", ns_finder, [
-            ("TOKEN_FROM_DEALER_HUB", tokens, "DEALER_HUB_TO_BANK_FINDER"),
-            ("TOKEN_TO_DEALER_HUB", tokens, "BANK_FINDER_TO_DEALER_HUB"),
+        pick("bank-finder-client", ns_finder, [
+            ("AUTH_CLIENT_SECRET", auth, "BANK_FINDER_CLIENT_SECRET"),
         ]),
         configmap("atoloan-bank-finder", ns_finder, {
             "APP_ENV": env,
@@ -261,11 +262,11 @@ def render(env: str, cfg: dict) -> str:
             # the customer site: bank-finder's own Origin check on /findback
             "CORS_ORIGINS": ",".join(cfg["site_origins"]),
             "AUTH_MODE": "token",  # ignored by images without the cookie path
-            "AUTH_ISSUER": f"https://auth.{d}",
+            "AUTH_ISSUER": issuer,
             "AUTH_AUDIENCE": "atoloans-api",
-            "ACCEPT_SHARED_SERVICE_TOKEN": "false",
+            "AUTH_CLIENT_ID": "bank-finder",
         }),
-        service(env, "bank-finder", ns_finder, secrets=["postgres", "sevencredit", "bank-finder-secrets"],
+        service(env, "bank-finder", ns_finder, secrets=["postgres", "sevencredit", "bank-finder-client"],
                 ready="/health/db", alive="/health"),
         policies("atoloan-bank-finder", ns_finder, "ingress-nginx (api.<domain>/findback) and dealer-hub",
                  [ingress_nginx, PEER_NS.format(ns=ns_hub)]),
@@ -276,12 +277,8 @@ def render(env: str, cfg: dict) -> str:
         NAMESPACE.format(ns=ns_hub, pss="restricted"),
         # PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE for its own dealerhub database, JWT_SECRET_KEY
         EXTRACT.format(name="dealer-hub", ns=ns_hub, key=f"atoloan/{env}/dealer-hub"),
-        pick("dealer-hub-tokens", ns_hub, [
-            ("TOKEN_TO_BACKEND", tokens, "DEALER_HUB_TO_BACKEND"),
-            ("TOKEN_TO_BANK_FINDER", tokens, "DEALER_HUB_TO_BANK_FINDER"),
-            ("TOKEN_FROM_BANK_FINDER", tokens, "BANK_FINDER_TO_DEALER_HUB"),
-            ("TOKEN_FROM_AUTH", f"atoloan/{env}/auth", "TOKEN_AUTH_TO_DEALER_HUB"),
-            ("TOKEN_TO_AUTH", f"atoloan/{env}/auth", "TOKEN_DEALER_HUB_TO_AUTH"),
+        pick("dealer-hub-client", ns_hub, [
+            ("AUTH_CLIENT_SECRET", auth, "DEALER_HUB_CLIENT_SECRET"),
         ]),
         configmap("atoloan-dealer-hub", ns_hub, {
             "CORS_ORIGINS": f"https://dealer.{d}",
@@ -292,11 +289,11 @@ def render(env: str, cfg: dict) -> str:
             "AUTH_SERVICE_URL": f"http://atoloans-auth.{ns_auth}.svc.cluster.local",
             # dealer-api.<domain> is gateway-only: no dealerhub_session cookie
             "AUTH_MODE": "token",  # ignored by images without the cookie path
-            "AUTH_ISSUER": f"https://auth.{d}",
+            "AUTH_ISSUER": issuer,
             "AUTH_AUDIENCE": "atoloans-dealer-api",
-            "ACCEPT_SHARED_SERVICE_TOKEN": "false",
+            "AUTH_CLIENT_ID": "dealer-hub",
         }),
-        service(env, "dealer-hub", ns_hub, secrets=["dealer-hub", "dealer-hub-tokens"], ready="/hello", alive="/hello"),
+        service(env, "dealer-hub", ns_hub, secrets=["dealer-hub", "dealer-hub-client"], ready="/hello", alive="/hello"),
         policies("atoloan-dealer-hub", ns_hub, "ingress-nginx (dealer-api.<domain>), bank-finder, atoloans-auth", [
             ingress_nginx,
             PEER_NS.format(ns=ns_finder),
@@ -313,12 +310,11 @@ def render(env: str, cfg: dict) -> str:
     # ── atoloan-api: what its auth-branch image needs on top of backend-aws-<env>.yaml ──
     out += [
         """---
-# atoloan-api (backend-aws-{env}.yaml reads it with envFrom): its service tokens.
-# Sign-in codes are atoloans-auth's alone now: no CUSTOMER_AUTH_SECRET or Turnstile here.
+# atoloan-api (backend-aws-{env}.yaml reads it with envFrom): its own Hydra client secret,
+# for service tokens to rate-sheets (auth plan step 4).
 """.format(env=env)
         + pick("atoloan-api-auth", ns_backend, [
-            ("TOKEN_FROM_DEALER_HUB", tokens, "DEALER_HUB_TO_BACKEND"),
-            ("TOKEN_TO_RATE_SHEETS", tokens, "BACKEND_TO_RATE_SHEETS"),
+            ("AUTH_CLIENT_SECRET", auth, "ATOLOAN_API_CLIENT_SECRET"),
         ]).removeprefix("---\n"),
     ]
     return "".join(out)

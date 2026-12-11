@@ -19,7 +19,7 @@ data:
   AUTH_AUDIENCE: "atoloans-api"
   # atoloans-rate-sheets in-cluster (behind /ratesheetuploader and /update)
   RATE_SHEET_SERVICE_URL: "http://atoloan-rate-sheets.atoloan-rate-sheets-uat.svc.cluster.local"
-  ACCEPT_SHARED_SERVICE_TOKEN: "false"
+  AUTH_CLIENT_ID: "atoloan-api"   # its Hydra client: service tokens to rate-sheets
 
 ---
 # ─────────────────────────────────────────────────────────────────────────────
