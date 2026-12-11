@@ -32,6 +32,18 @@ spec:
   dataFrom:
     - extract: {key: atoloan/postgres-prod}
 ---
+# Cloudflare Turnstile on the customer email step: atoloan/turnstile holds
+# TURNSTILE_SECRET_KEY and TURNSTILE_SITE_KEY (the widget must allow auth.atoloans.com)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: turnstile-secret, namespace: atoloan-auth-prod}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: secret-store, kind: ClusterSecretStore}
+  target: {name: turnstile-secret, creationPolicy: Owner}
+  dataFrom:
+    - extract: {key: atoloan/turnstile}
+---
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: hydra-config, namespace: atoloan-auth-prod}
@@ -138,8 +150,7 @@ spec:
           envFrom:
             - configMapRef: {name: atoloans-auth-config}
             - secretRef: {name: atoloan-postgres-secret}  # PGHOST, PGUSER, PGPASSWORD, ...
-            # Turnstile: atoloan/turnstile, synced by the backend's manifests in its own
-            # namespace; until it's synced here, sign-in refuses (503) rather than skipping it
+            # Turnstile (above): until it's synced, sign-in refuses (503) rather than skipping it
             - secretRef: {name: turnstile-secret, optional: true}
           env:
             - {name: CUSTOMER_AUTH_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: CUSTOMER_AUTH_SECRET}}}
@@ -212,8 +223,8 @@ kind: Service
 metadata: {name: valkey, namespace: atoloan-auth-prod}
 spec: {selector: {app: valkey}, ports: [{name: redis, port: 6379, targetPort: redis}]}
 ---
-# oauth2-proxy for the customer site (customer-web). Not in the request path until step 3
-# adds the auth-url annotations to api.atoloans.com's ingress and the /oauth2/ route.
+# oauth2-proxy for the customer site (customer-web). Its /oauth2/ routes are on api.atoloans.com
+# (gateway-oauth2-routes, above); the routes in gateway-*.yaml ask its /oauth2/auth (auth-url).
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: oauth2-proxy-customer, namespace: atoloan-auth-prod}
@@ -231,6 +242,7 @@ data:
     email_domains = ["*"]
     http_address = "0.0.0.0:4180"
     reverse_proxy = true
+    trusted_proxy_ips = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]  # only ingress-nginx may set X-Forwarded-*
     upstreams = ["static://202"]
     session_store_type = "redis"
     redis_connection_url = "redis://valkey:6379"
@@ -245,7 +257,7 @@ data:
     set_authorization_header = false
     pass_authorization_header = false
     api_routes = ["^/(me|findback|applications)"]
-    whitelist_domains = ["atoloans.com"]
+    whitelist_domains = ["atoloans.com", "www.atoloans.com"]
     backend_logout_url = "https://auth.atoloans.com/oauth2/sessions/logout?id_token_hint={id_token}"
     request_logging = false
 ---
@@ -279,8 +291,8 @@ kind: Service
 metadata: {name: oauth2-proxy-customer, namespace: atoloan-auth-prod}
 spec: {selector: {app: oauth2-proxy-customer}, ports: [{name: http, port: 80, targetPort: http}]}
 ---
-# oauth2-proxy for the dealer site (dealer-web). Not in the request path until step 3
-# adds the auth-url annotations to dealer-api.atoloans.com's ingress and the /oauth2/ route.
+# oauth2-proxy for the dealer site (dealer-web). Its /oauth2/ routes are on dealer-api.atoloans.com
+# (gateway-oauth2-routes, above); the routes in gateway-*.yaml ask its /oauth2/auth (auth-url).
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: oauth2-proxy-dealer, namespace: atoloan-auth-prod}
@@ -299,6 +311,7 @@ data:
     insecure_oidc_allow_unverified_email = true  # dealer emails are admin-set; nothing is authorized by email
     http_address = "0.0.0.0:4180"
     reverse_proxy = true
+    trusted_proxy_ips = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]  # only ingress-nginx may set X-Forwarded-*
     upstreams = ["static://202"]
     session_store_type = "redis"
     redis_connection_url = "redis://valkey:6379"
@@ -370,6 +383,31 @@ spec:
           - {path: /userinfo, pathType: Exact, backend: {service: {name: hydra-public, port: {number: 4444}}}}
           # Everything else: atoloans-auth's sign-in pages (/login, /consent, /logout, /error, /static)
           - {path: /, pathType: Prefix, backend: {service: {name: atoloans-auth, port: {number: 80}}}}
+---
+# Each proxy's own routes (/oauth2/start, /oauth2/callback, /oauth2/sign_out) on its site's
+# API host, so its session cookie belongs to that host. ingress-nginx merges these paths
+# into the host's other Ingresses; the TLS certificate comes from the host's own Ingress
+# (atoloan-api-ingress, dealer-api-ingress), so none is named here. Safe before the
+# switch-over: nothing requires a session until the gateway-*.yaml files are applied.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway-oauth2-routes
+  namespace: atoloan-auth-prod
+  annotations:
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "64k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: api.atoloans.com
+      http:
+        paths:
+          - {path: /oauth2/, pathType: Prefix, backend: {service: {name: oauth2-proxy-customer, port: {number: 80}}}}
+    - host: dealer-api.atoloans.com
+      http:
+        paths:
+          - {path: /oauth2/, pathType: Prefix, backend: {service: {name: oauth2-proxy-dealer, port: {number: 80}}}}
 ---
 # Default deny, then only these: ingress-nginx -> Hydra public, atoloans-auth and the
 # proxies; atoloans-auth and the setup job -> Hydra admin; the proxies -> valkey.

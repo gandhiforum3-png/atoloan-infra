@@ -1,4 +1,4 @@
-# Auth stack rollout (auth plan step 2e)
+# Auth stack rollout (auth plan steps 2e and 3)
 
 Do UAT first, then prod. Nothing user-facing changes: the stack runs beside the current
 sign-in. Step 3 puts it in the request path.
@@ -33,9 +33,11 @@ The patch isn't in the nodes' boot script. Re-run it after any node rebuild.
 - `terraform apply` in `infrastructure/<env>` also creates `atoloan/<env>/auth`, with every
   secret generated.
 - DNS:
-  - prod: `auth.atoloans.com` is in Terraform (`dns-records-prod.tf`);
-  - UAT: add an A record `auth.uat.atoloan.com` → the UAT ingress IP wherever
-    `api.uat.atoloan.com` is managed.
+  - prod: `auth.atoloans.com` and `dealer-api.atoloans.com` are in Terraform (`dns-records-prod.tf`);
+  - UAT: add A records `auth.uat.atoloan.com` and `dealer-api.uat.atoloan.com` → the UAT
+    ingress IP wherever `api.uat.atoloan.com` is managed.
+- Turnstile: `atoloan/turnstile` must hold `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY`,
+  and the widget's hostnames in Cloudflare must include `auth.<domain>`.
 
 ## 3. Hydra's database (once per environment)
 
@@ -68,14 +70,50 @@ kubectl -n atoloan-auth-<env> get pods                                        # 
 ```
 
 **Known before step 3:**
-- **Customer sign-in** answers "unavailable" until `TURNSTILE_SECRET_KEY` reaches this
-  namespace. Add an ExternalSecret `turnstile-secret` for `atoloan/turnstile`.
 - **Dealer sign-in** answers "unavailable" until dealer-hub is deployed with `TOKEN_FROM_AUTH`
   (= `TOKEN_AUTH_TO_DEALER_HUB` in `atoloan/<env>/auth`).
 
+## 6. Gateway routes (step 3)
+
+The auth stack already puts each proxy's `/oauth2/` routes on its site's API host
+(`gateway-oauth2-routes`). That requires no session from anyone. These files do, so each one
+is a switch-over: apply it only when the site that calls those routes signs in through the
+gateway (step 3c), and the service behind them accepts the access token.
+
+| File | Host and paths | Proxy | Needs first |
+|---|---|---|---|
+| `gateway-api-aws-<env>.yaml` | `api.<domain>`: `/me…` → atoloan-api | customer | atoloan-api from the `auth` branch with `AUTH_MODE=both` (in `backend-aws-<env>.yaml`) |
+| `gateway-bank-finder-aws-<env>.yaml` | `api.<domain>`: `/findback` → bank-finder | customer | bank-finder deployed as `atoloan-bank-finder` in `atoloan-bank-finder-<env>`, `AUTH_MODE=both`; dealer-hub calling it in-cluster |
+| `gateway-dealer-api-aws-<env>.yaml` | `dealer-api.<domain>`: everything but `/public/`, `/hello` → dealer-hub | dealer | dealer-hub deployed as `atoloan-dealer-hub` in `atoloan-dealer-hub-<env>`; DNS for `dealer-api.<domain>` |
+
+```bash
+kubectl apply -f k8s/aws-<env>/gateway-api-aws-<env>.yaml
+# signed out: 401, and a preflight is answered by nginx (204), not the gateway
+curl -s -o /dev/null -w '%{http_code}\n' https://api.<domain>/me                                  # 401
+curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS https://api.<domain>/me \
+  -H 'Origin: https://<site>' -H 'Access-Control-Request-Method: PATCH'                          # 204
+curl -s -o /dev/null -w '%{http_code}\n' https://api.<domain>/oauth2/start                        # 302 to auth.<domain>
+curl -s -o /dev/null -w '%{http_code}\n' https://api.<domain>/hello                               # 200: still open
+```
+
+How it works:
+- ingress-nginx asks the site's proxy (`auth-url`) on each request, and passes on its
+  `X-Auth-Request-Access-Token`, replacing any the client sent.
+- oauth2-proxy answers 401 to a CORS preflight, which carries no cookie. So these Ingresses
+  turn on `enable-cors`: nginx answers `OPTIONS` before asking the proxy, and sets the CORS
+  headers itself (the site's origins only, with credentials).
+- These Ingresses name no certificate: the host's own Ingress does (`atoloan-api-ingress`,
+  or `dealer-api-ingress` for the new host).
+- In UAT, `atoloan-api-ingress` has `rewrite-target`, which turns every path on that host into
+  a regex. Prefix paths then also match longer names (`/me` matches `/meow`), which routes
+  nothing new here.
+
+Rollback: `kubectl delete -f` the file. The routes go back to the open Ingress; services in
+`AUTH_MODE=both` still accept the old customer cookie.
+
 ## Rollback
 
-`kubectl delete -f k8s/aws-<env>/auth-aws-<env>.yaml` removes the whole stack, which nothing
-depends on yet.
+`kubectl delete -f k8s/aws-<env>/auth-aws-<env>.yaml` removes the whole stack. Delete the
+gateway files first: with the proxies gone, their routes would answer 500.
 
 For IMDSv2, set `http_tokens = "optional"` and apply. The External Secrets patch can stay.

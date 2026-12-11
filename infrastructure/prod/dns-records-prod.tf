@@ -39,6 +39,16 @@ resource "aws_route53_record" "atoloans_auth" {
   records = [aws_eip.atoloan_k8s_prod.public_ip]
 }
 
+# dealer-api.atoloans.com → the same ingress: dealer-hub-backend behind the dealer gateway
+# (k8s/aws-prod/gateway-dealer-api-aws-prod.yaml). Hydra sends dealers back to its /oauth2/callback.
+resource "aws_route53_record" "atoloans_dealer_api" {
+  zone_id = data.aws_route53_zone.atoloans.zone_id
+  name    = "dealer-api.atoloans.com"
+  type    = "A"
+  ttl     = 300
+  records = [aws_eip.atoloan_k8s_prod.public_ip]
+}
+
 # postgres.atoloans.com → RDS endpoint (CNAME alias)
 # If RDS is ever recreated, update only this record — nothing else changes.
 resource "aws_route53_record" "atoloans_postgres" {
