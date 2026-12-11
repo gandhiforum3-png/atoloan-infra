@@ -16,6 +16,7 @@ resource "random_password" "auth_prod" {
     "dealer_web_client_secret",
     "customer_auth_secret",
     "auth_to_dealer_hub",
+    "dealer_hub_to_auth",
   ])
   length  = 48
   special = false # they go into URLs (the DSN) and headers
@@ -52,5 +53,7 @@ resource "aws_secretsmanager_secret_version" "auth_prod" {
     CUSTOMER_AUTH_SECRET = random_password.auth_prod["customer_auth_secret"].result
     # atoloans-auth's TOKEN_TO_DEALER_HUB = dealer-hub's TOKEN_FROM_AUTH
     TOKEN_AUTH_TO_DEALER_HUB = random_password.auth_prod["auth_to_dealer_hub"].result
+    # dealer-hub's TOKEN_TO_AUTH = atoloans-auth's TOKEN_FROM_DEALER_HUB (ending a dealer's sessions)
+    TOKEN_DEALER_HUB_TO_AUTH = random_password.auth_prod["dealer_hub_to_auth"].result
   })
 }

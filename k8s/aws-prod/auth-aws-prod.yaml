@@ -155,6 +155,8 @@ spec:
           env:
             - {name: CUSTOMER_AUTH_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: CUSTOMER_AUTH_SECRET}}}
             - {name: TOKEN_TO_DEALER_HUB, valueFrom: {secretKeyRef: {name: auth-secrets, key: TOKEN_AUTH_TO_DEALER_HUB}}}
+            # dealer-hub ending a dealer's sessions (POST /internal/dealers/{id}/revoke-sessions)
+            - {name: TOKEN_FROM_DEALER_HUB, valueFrom: {secretKeyRef: {name: auth-secrets, key: TOKEN_DEALER_HUB_TO_AUTH}}}
           readinessProbe: {httpGet: {path: /health/ready, port: http}, periodSeconds: 10}
           livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 30}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -437,6 +439,18 @@ spec:
       ports: [{port: 4445}]
     - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [oauth2-proxy-customer, oauth2-proxy-dealer]}]}}]
       ports: [{port: 4444}]  # OIDC discovery, JWKS, token endpoint
+---
+# dealer-hub -> atoloans-auth /internal (a password change or reset ends the dealer's
+# sessions). atoloans-auth refuses /internal when the request came through the ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: auth-from-dealer-hub, namespace: atoloan-auth-prod}
+spec:
+  podSelector: {matchLabels: {app: atoloans-auth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atoloan-dealer-hub-prod}}}]
+      ports: [{port: 8000}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

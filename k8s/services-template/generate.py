@@ -281,12 +281,15 @@ def render(env: str, cfg: dict) -> str:
             ("TOKEN_TO_BANK_FINDER", tokens, "DEALER_HUB_TO_BANK_FINDER"),
             ("TOKEN_FROM_BANK_FINDER", tokens, "BANK_FINDER_TO_DEALER_HUB"),
             ("TOKEN_FROM_AUTH", f"atoloan/{env}/auth", "TOKEN_AUTH_TO_DEALER_HUB"),
+            ("TOKEN_TO_AUTH", f"atoloan/{env}/auth", "TOKEN_DEALER_HUB_TO_AUTH"),
         ]),
         configmap("atoloan-dealer-hub", ns_hub, {
             "CORS_ORIGINS": f"https://dealer.{d}",
             "FRONTEND_PUBLIC_BASE_URL": f"https://dealer.{d}",
             "ATOLOAN_BACKEND_BASE_URL": svc("api", ns_backend),
             "BANK_FINDER_BASE_URL": svc("bank-finder", ns_finder),
+            # atoloans-auth: a password change or reset ends the dealer's sessions
+            "AUTH_SERVICE_URL": f"http://atoloans-auth.{ns_auth}.svc.cluster.local",
             # dealer-api.<domain> is gateway-only: no dealerhub_session cookie
             "AUTH_MODE": "token",
             "AUTH_ISSUER": f"https://auth.{d}",

@@ -220,6 +220,7 @@ spec:
     - {secretKey: TOKEN_TO_BANK_FINDER, remoteRef: {key: atoloan/uat/service-tokens, property: DEALER_HUB_TO_BANK_FINDER}}
     - {secretKey: TOKEN_FROM_BANK_FINDER, remoteRef: {key: atoloan/uat/service-tokens, property: BANK_FINDER_TO_DEALER_HUB}}
     - {secretKey: TOKEN_FROM_AUTH, remoteRef: {key: atoloan/uat/auth, property: TOKEN_AUTH_TO_DEALER_HUB}}
+    - {secretKey: TOKEN_TO_AUTH, remoteRef: {key: atoloan/uat/auth, property: TOKEN_DEALER_HUB_TO_AUTH}}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -229,6 +230,7 @@ data:
   FRONTEND_PUBLIC_BASE_URL: "https://dealer.uat.atoloan.com"
   ATOLOAN_BACKEND_BASE_URL: "http://atoloan-api.atoloan-backend-uat.svc.cluster.local"
   BANK_FINDER_BASE_URL: "http://atoloan-bank-finder.atoloan-bank-finder-uat.svc.cluster.local"
+  AUTH_SERVICE_URL: "http://atoloans-auth.atoloan-auth-uat.svc.cluster.local"
   AUTH_MODE: "token"
   AUTH_ISSUER: "https://auth.uat.atoloan.com"
   AUTH_AUDIENCE: "atoloans-dealer-api"
