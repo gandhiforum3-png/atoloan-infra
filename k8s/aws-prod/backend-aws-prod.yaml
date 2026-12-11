@@ -109,6 +109,11 @@ data:
   CORS_ORIGINS: "https://atoloans.com,https://www.atoloans.com"
   AWS_REGION: "us-east-2"
   S3_BUCKET_NAME: "atoloan-user-documents-prod"
+  # Customer routes accept the gateway's access token as well as the old session cookie
+  # (auth plan step 3). "token" once the customer site has switched over (step 3d).
+  AUTH_MODE: "both"
+  AUTH_ISSUER: "https://auth.atoloans.com"
+  AUTH_AUDIENCE: "atoloans-api"
 
 ---
 # ─────────────────────────────────────────────────────────────────────────────
