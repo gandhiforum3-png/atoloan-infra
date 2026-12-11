@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: atoloan-ui
-        image: gandhiforum3/atoloan-ui:uat-s3
+        image: gandhiforum3/atoloan-ui:uat
         imagePullPolicy: Always
         ports:
         - containerPort: 80
