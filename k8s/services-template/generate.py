@@ -14,7 +14,7 @@ and the dealer site, for one environment.
                                 its /internal routes in-cluster.
   atoloan-dealer-frontend-<env> atoloan-dealer-ui on dealer.<domain>.
   atoloan-backend-<env>         one more ExternalSecret for atoloan-api (atoloan-api-auth):
-                                its sign-in, Turnstile and service tokens.
+                                its service tokens.
 
 Secrets: atoloan/<env>/service-tokens (one token per caller -> target pair) and
 atoloan/<env>/dealer-hub, both from infrastructure/<env>/services-<env>.tf; the
@@ -162,7 +162,7 @@ spec:
     spec:
       containers:
         - name: atoloan-dealer-ui
-          # Built with --build-arg VITE_API_URL=https://dealer-api.{domain} VITE_AUTH_MODE=gateway
+          # Built with --build-arg VITE_API_URL=https://dealer-api.{domain}
           image: {image}
           imagePullPolicy: Always
           ports: [{{name: http, containerPort: 80}}]
@@ -260,7 +260,7 @@ def render(env: str, cfg: dict) -> str:
             "DEALER_HUB_BASE_URL": svc("dealer-hub", ns_hub),
             # the customer site: bank-finder's own Origin check on /findback
             "CORS_ORIGINS": ",".join(cfg["site_origins"]),
-            "AUTH_MODE": "both",
+            "AUTH_MODE": "token",  # ignored by images without the cookie path
             "AUTH_ISSUER": f"https://auth.{d}",
             "AUTH_AUDIENCE": "atoloans-api",
             "ACCEPT_SHARED_SERVICE_TOKEN": "false",
@@ -291,7 +291,7 @@ def render(env: str, cfg: dict) -> str:
             # atoloans-auth: a password change or reset ends the dealer's sessions
             "AUTH_SERVICE_URL": f"http://atoloans-auth.{ns_auth}.svc.cluster.local",
             # dealer-api.<domain> is gateway-only: no dealerhub_session cookie
-            "AUTH_MODE": "token",
+            "AUTH_MODE": "token",  # ignored by images without the cookie path
             "AUTH_ISSUER": f"https://auth.{d}",
             "AUTH_AUDIENCE": "atoloans-dealer-api",
             "ACCEPT_SHARED_SERVICE_TOKEN": "false",
@@ -313,12 +313,10 @@ def render(env: str, cfg: dict) -> str:
     # ── atoloan-api: what its auth-branch image needs on top of backend-aws-<env>.yaml ──
     out += [
         """---
-# atoloan-api (backend-aws-{env}.yaml reads it with envFrom). CUSTOMER_AUTH_SECRET is
-# atoloans-auth's: both issue and check sign-in codes in customer_login_codes.
+# atoloan-api (backend-aws-{env}.yaml reads it with envFrom): its service tokens.
+# Sign-in codes are atoloans-auth's alone now: no CUSTOMER_AUTH_SECRET or Turnstile here.
 """.format(env=env)
         + pick("atoloan-api-auth", ns_backend, [
-            ("CUSTOMER_AUTH_SECRET", f"atoloan/{env}/auth", "CUSTOMER_AUTH_SECRET"),
-            ("TURNSTILE_SECRET_KEY", "atoloan/turnstile", "TURNSTILE_SECRET_KEY"),
             ("TOKEN_FROM_DEALER_HUB", tokens, "DEALER_HUB_TO_BACKEND"),
             ("TOKEN_TO_RATE_SHEETS", tokens, "BACKEND_TO_RATE_SHEETS"),
         ]).removeprefix("---\n"),

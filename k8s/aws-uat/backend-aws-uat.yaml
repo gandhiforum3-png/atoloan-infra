@@ -9,16 +9,14 @@ metadata:
   namespace: atoloan-backend-uat
 data:
   APP_ENV: "uat"
-  SEVENCREDIT_ENV: "test"
   CORS_ORIGINS: "http://uat.atoloan.com,https://uat.atoloan.com"
   AWS_REGION: "us-east-2"
   S3_BUCKET_NAME: "atoloan-user-documents-uat"
-  # Customer routes accept the gateway's access token as well as the old session cookie
-  # (auth plan step 3). "token" once the customer site has switched over (step 3d).
-  AUTH_MODE: "both"
+  # Customer routes take the gateway's access token only (auth plan step 3d). Images from
+  # after the cookie sign-in's removal ignore AUTH_MODE; older ones need "token".
+  AUTH_MODE: "token"
   AUTH_ISSUER: "https://auth.uat.atoloan.com"
   AUTH_AUDIENCE: "atoloans-api"
-  SES_FROM_EMAIL: "no-reply@atoloans.com"
   # atoloans-rate-sheets in-cluster (behind /ratesheetuploader and /update)
   RATE_SHEET_SERVICE_URL: "http://atoloan-rate-sheets.atoloan-rate-sheets-uat.svc.cluster.local"
   ACCEPT_SHARED_SERVICE_TOKEN: "false"
@@ -165,39 +163,6 @@ spec:
                 secretKeyRef:
                   name: rds-secret
                   key: PGPASSWORD
-            # OpenAI — from AWS Secrets Manager via ESO
-            - name: OPENAI_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-openai-secret
-                  key: OPENAI_API_KEY
-            # Anthropic — from AWS Secrets Manager via ESO
-            - name: ANTHROPIC_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-anthropic-secret
-                  key: ANTHROPIC_API_KEY
-            # SevenCredit — from AWS Secrets Manager via ESO
-            - name: SEVENCREDIT_ACCOUNT
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_ACCOUNT
-            - name: SEVENCREDIT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_PASSWORD
-            - name: SEVENCREDIT_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_CLIENT_ID
-            - name: SEVENCREDIT_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: atoloan-sevencredit-secret
-                  key: SEVENCREDIT_CLIENT_SECRET
 
           volumeMounts:
             - name: upload-pdfs

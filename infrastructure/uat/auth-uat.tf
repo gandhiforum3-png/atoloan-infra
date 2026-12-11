@@ -49,7 +49,7 @@ resource "aws_secretsmanager_secret_version" "auth_uat" {
     DEALER_WEB_CLIENT_SECRET     = random_password.auth_uat["dealer_web_client_secret"].result
     CUSTOMER_PROXY_COOKIE_SECRET = random_password.auth_uat_cookie["customer"].result
     DEALER_PROXY_COOKIE_SECRET   = random_password.auth_uat_cookie["dealer"].result
-    # Must equal atoloan-backend's CUSTOMER_AUTH_SECRET while both issue sign-in codes
+    # Keys the HMAC of emailed sign-in codes (customer_login_codes); only atoloans-auth uses it
     CUSTOMER_AUTH_SECRET = random_password.auth_uat["customer_auth_secret"].result
     # atoloans-auth's TOKEN_TO_DEALER_HUB = dealer-hub's TOKEN_FROM_AUTH
     TOKEN_AUTH_TO_DEALER_HUB = random_password.auth_uat["auth_to_dealer_hub"].result

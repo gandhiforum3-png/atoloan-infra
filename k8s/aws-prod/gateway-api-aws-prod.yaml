@@ -3,10 +3,8 @@
 # /me/close, document uploads) behind the customer gateway. Every other path stays on
 # atoloan-api-ingress, open (sign-in, /validate-zipcode, service-token routes).
 #
-# Applying this is the switch-over for these routes (ROLLOUT.md, step 3): only browsers
-# signed in through https://api.atoloans.com/oauth2/start get through. Before it, atoloan-api
-# must run AUTH_MODE=both and the customer site must sign in through the gateway.
-# Roll back: kubectl delete -f this file (AUTH_MODE=both still accepts the old cookie).
+# Only browsers signed in through https://api.atoloans.com/oauth2/start get through: the
+# customer site has no other sign-in (auth plan step 3d), so this file stays applied.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
