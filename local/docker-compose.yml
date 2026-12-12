@@ -1,0 +1,74 @@
+# The local stack's containers: nginx (the cluster's ingress rules), Hydra, three
+# oauth2-proxy gateways, Valkey. The Python services run natively (up.sh).
+# Run through up.sh / down.sh, which set LOCAL_STATE and USER.
+name: atoloan-local
+
+x-proxy: &proxy
+  image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+  depends_on: [valkey, hydra]   # discovery via nginx fails until it's up: restart retries
+  environment:
+    SSL_CERT_FILE: /certs/bundle.pem   # trusts the local CA, so https://auth.loc.lvh.me verifies
+  restart: unless-stopped
+
+services:
+  nginx:
+    image: nginx:1.31.6-alpine@sha256:785835ea65db4bba6f021acc0f3be91b0fef76a53fe41f8588c6698d2aed0606
+    ports: ["443:443"]
+    volumes:
+      - ${LOCAL_STATE}/run/conf/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${LOCAL_STATE}/certs:/certs:ro
+      - ${LOCAL_STATE}/sites:/sites:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: [hydra, oauth2-proxy-customer, oauth2-proxy-dealer, oauth2-proxy-staff]  # names resolved at start
+    networks:
+      default:
+        # containers reach every host through nginx, as browsers do
+        aliases: [auth.loc.lvh.me, api.loc.lvh.me, dealer-api.loc.lvh.me, admin-api.loc.lvh.me]
+    restart: unless-stopped
+
+  hydra-migrate:
+    image: oryd/hydra:v26.2.0-distroless@sha256:ad53a123ddf869fc23ea74f3d76b47e2966dc52f559e93ab31f81440f4d60c5e
+    command: ["migrate", "sql", "up", "-e", "--yes"]
+    environment:
+      DSN: postgres://${USER}@host.docker.internal:5432/hydra_local?sslmode=disable
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  hydra:
+    image: oryd/hydra:v26.2.0-distroless@sha256:ad53a123ddf869fc23ea74f3d76b47e2966dc52f559e93ab31f81440f4d60c5e
+    # --dev: plain HTTP behind nginx (TLS ends there); the issuer is still https://auth.loc.lvh.me
+    command: ["serve", "all", "--dev", "--sqa-opt-out", "-c", "/etc/hydra/hydra.yml"]
+    depends_on:
+      hydra-migrate: {condition: service_completed_successfully}
+    environment:
+      DSN: postgres://${USER}@host.docker.internal:5432/hydra_local?sslmode=disable
+      SECRETS_SYSTEM: ${HYDRA_SYSTEM_SECRET}
+    ports: ["127.0.0.1:4445:4445"]   # admin API: atoloans-auth and the setup scripts, from this Mac only
+    volumes: ["${LOCAL_STATE}/run/conf/hydra.yml:/etc/hydra/hydra.yml:ro"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8.1.13-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    command: ["--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+
+  oauth2-proxy-customer:
+    <<: *proxy
+    command: ["--config", "/etc/oauth2-proxy.cfg"]
+    volumes:
+      - ${LOCAL_STATE}/run/conf/oauth2-proxy-customer.cfg:/etc/oauth2-proxy.cfg:ro
+      - ${LOCAL_STATE}/certs:/certs:ro
+
+  oauth2-proxy-dealer:
+    <<: *proxy
+    command: ["--config", "/etc/oauth2-proxy.cfg"]
+    volumes:
+      - ${LOCAL_STATE}/run/conf/oauth2-proxy-dealer.cfg:/etc/oauth2-proxy.cfg:ro
+      - ${LOCAL_STATE}/certs:/certs:ro
+
+  oauth2-proxy-staff:
+    <<: *proxy
+    command: ["--config", "/etc/oauth2-proxy.cfg"]
+    volumes:
+      - ${LOCAL_STATE}/run/conf/oauth2-proxy-staff.cfg:/etc/oauth2-proxy.cfg:ro
+      - ${LOCAL_STATE}/certs:/certs:ro
