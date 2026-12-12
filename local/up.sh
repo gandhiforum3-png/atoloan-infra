@@ -123,7 +123,9 @@ say "services"
 start() {  # name, dir, port, extra uvicorn args...
   local name=$1 dir=$2 port=$3; shift 3
   if [ -f "$RUN/$name.pid" ] && kill -0 "$(cat "$RUN/$name.pid")" 2>/dev/null; then return; fi
-  ( set -a; . "$RUN/conf/$name.env"; set +a; cd "$dir" &&
+  # cd on its own line: with "cd && nohup ... &" the & forks the whole list, so $! would be
+  # a bash subshell and down.sh would leave uvicorn running.
+  ( set -a; . "$RUN/conf/$name.env"; set +a; cd "$dir" || exit 1
     nohup "$VENV/$name/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$port" "$@" >"$LOGS/$name.log" 2>&1 &
     echo $! > "$RUN/$name.pid" )
 }

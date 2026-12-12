@@ -100,10 +100,17 @@ def _fwd() -> str:
             "    proxy_set_header X-Real-IP $remote_addr;\n")
 
 
+def _lazy(url: str) -> str:
+    """proxy_pass through a variable: nginx then resolves the host per request (the
+    resolver line) instead of refusing to start. The proxies need nginx up to reach
+    auth.<domain> for discovery, so resolving them at start-up deadlocks a cold start."""
+    return f'    set $proxy_url "{url}";\n    proxy_pass $proxy_url;'
+
+
 def _auth_location(kind: str) -> str:
     return f"""  location = /_auth_{kind} {{
     internal;
-    proxy_pass http://oauth2-proxy-{kind}:4180/oauth2/auth;
+{_lazy(f"http://oauth2-proxy-{kind}:4180/oauth2/auth")}
     proxy_pass_request_body off;
     proxy_set_header Content-Length "";
     proxy_set_header X-Original-URI $request_uri;
@@ -141,7 +148,7 @@ def _plain(path: str, upstream: str, exact: bool = False, body: str = "1m") -> s
     return f"""  location {'= ' if exact else ''}{path} {{
 {_fwd()}    client_max_body_size {body};
     proxy_read_timeout 300;
-    proxy_pass {upstream};
+{_lazy(upstream) if "oauth2-proxy" in upstream else f"    proxy_pass {upstream};"}
   }}
 """
 
