@@ -13,6 +13,7 @@ and the dealer site, for one environment.
                                 gateway-dealer-api-*.yaml; atoloans-auth and bank-finder call
                                 its /internal routes in-cluster.
   atoloan-dealer-frontend-<env> atoloan-dealer-ui on dealer.<domain>.
+  atoloan-admin-frontend-<env>  the same repo's admin build (VITE_SITE=admin) on admin.<domain>.
   atoloan-backend-<env>         one more ExternalSecret for atoloan-api (atoloan-api-auth):
                                 its service tokens.
 
@@ -225,6 +226,7 @@ def render(env: str, cfg: dict) -> str:
     ns_finder = f"atoloan-bank-finder-{env}"
     ns_hub = f"atoloan-dealer-hub-{env}"
     ns_dealer_ui = f"atoloan-dealer-frontend-{env}"
+    ns_admin_ui = f"atoloan-admin-frontend-{env}"
     ns_auth = f"atoloan-auth-{env}"
     svc = lambda name, ns: f"http://atoloan-{name}.{ns}.svc.cluster.local"  # noqa: E731
     ingress_nginx = PEER_NS.format(ns="ingress-nginx")
@@ -306,6 +308,13 @@ def render(env: str, cfg: dict) -> str:
         NAMESPACE.format(ns=ns_dealer_ui, pss="baseline"),  # nginx image, as the customer site
         DEALER_UI.format(ns=ns_dealer_ui, domain=d, image=IMAGE.format(name="dealer-ui", env=env)),
     ]
+
+    # ── admin site (Atoloan staff, auth plan step 5c): the dealer-ui repo's admin build ──
+    admin_ui = (DEALER_UI.format(ns=ns_admin_ui, domain=d, image=IMAGE.format(name="admin-ui", env=env))
+                .replace("atoloan-dealer-ui", "atoloan-admin-ui")
+                .replace(f"dealer.{d}", f"admin.{d}")
+                .replace(f"VITE_API_URL=https://dealer-api.{d}", f"VITE_API_URL=https://admin-api.{d} VITE_SITE=admin"))
+    out += [NAMESPACE.format(ns=ns_admin_ui, pss="baseline"), admin_ui]
 
     # ── atoloan-api: what its auth-branch image needs on top of backend-aws-<env>.yaml ──
     out += [

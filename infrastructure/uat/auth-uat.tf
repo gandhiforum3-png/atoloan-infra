@@ -22,6 +22,7 @@ resource "random_password" "auth_uat" {
     "dealer_hub_client",
     "bank_finder_client",
     "atoloans_auth_client",
+    "staff_web_client_secret",
   ])
   length  = 48
   special = false # they go into URLs (the DSN) and headers
@@ -29,7 +30,7 @@ resource "random_password" "auth_uat" {
 
 # oauth2-proxy cookie secrets must be exactly 32 bytes (AES-256): 32 random characters
 resource "random_password" "auth_uat_cookie" {
-  for_each = toset(["customer", "dealer"])
+  for_each = toset(["customer", "dealer", "staff"])
   length   = 32
   special  = false
 }
@@ -54,6 +55,9 @@ resource "aws_secretsmanager_secret_version" "auth_uat" {
     DEALER_WEB_CLIENT_SECRET     = random_password.auth_uat["dealer_web_client_secret"].result
     CUSTOMER_PROXY_COOKIE_SECRET = random_password.auth_uat_cookie["customer"].result
     DEALER_PROXY_COOKIE_SECRET   = random_password.auth_uat_cookie["dealer"].result
+    # Atoloan staff: the admin site's Hydra client and its gateway (auth plan step 5c)
+    STAFF_WEB_CLIENT_SECRET   = random_password.auth_uat["staff_web_client_secret"].result
+    STAFF_PROXY_COOKIE_SECRET = random_password.auth_uat_cookie["staff"].result
     # Keys the HMAC of emailed sign-in codes (customer_login_codes); only atoloans-auth uses it
     CUSTOMER_AUTH_SECRET = random_password.auth_uat["customer_auth_secret"].result
     # atoloans-auth's TOKEN_TO_DEALER_HUB = dealer-hub's TOKEN_FROM_AUTH

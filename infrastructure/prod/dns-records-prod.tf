@@ -58,6 +58,17 @@ resource "aws_route53_record" "atoloans_dealer" {
   records = [aws_eip.atoloan_k8s_prod.public_ip]
 }
 
+# admin.atoloans.com and admin-api.atoloans.com → the same ingress: the staff admin site and
+# its API (dealer-hub's /admin behind the staff gateway; auth plan step 5c)
+resource "aws_route53_record" "atoloans_admin" {
+  for_each = toset(["admin.atoloans.com", "admin-api.atoloans.com"])
+  zone_id  = data.aws_route53_zone.atoloans.zone_id
+  name     = each.value
+  type     = "A"
+  ttl      = 300
+  records  = [aws_eip.atoloan_k8s_prod.public_ip]
+}
+
 # postgres.atoloans.com → RDS endpoint (CNAME alias)
 # If RDS is ever recreated, update only this record — nothing else changes.
 resource "aws_route53_record" "atoloans_postgres" {
