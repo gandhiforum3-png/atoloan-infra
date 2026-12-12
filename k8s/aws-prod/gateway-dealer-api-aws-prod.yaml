@@ -4,10 +4,9 @@
 # https://dealer-api.atoloans.com/oauth2/start; its access tokens have audience atoloans-dealer-api.
 #
 # Expects dealer-hub deployed as Service atoloan-dealer-hub (port 80) in namespace
-# atoloan-dealer-hub-prod (atoloans-auth's DEALER_HUB_URL), with TOKEN_FROM_AUTH and the
-# token settings from its step-3a branch. DNS: dealer-api.atoloans.com -> the ingress.
-# /internal/* is for services in the cluster: here it is behind dealer sign-in AND
-# dealer-hub's own service-token check.
+# atoloan-dealer-hub-prod (atoloans-auth's DEALER_HUB_URL). DNS: dealer-api.atoloans.com ->
+# the ingress. /internal/* is for services in the cluster: here it is behind dealer
+# sign-in AND dealer-hub's service-token check (a dealer's token never passes it).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

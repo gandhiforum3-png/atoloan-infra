@@ -30,13 +30,12 @@ spec:
   target: {name: rate-sheets-secrets, creationPolicy: Owner}
   data:
     - {secretKey: ANTHROPIC_API_KEY, remoteRef: {key: atoloan/anthropic, property: ANTHROPIC_API_KEY}}
-    - {secretKey: TOKEN_FROM_BACKEND, remoteRef: {key: atoloan/uat/service-tokens, property: BACKEND_TO_RATE_SHEETS}}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: atoloan-rate-sheets-config, namespace: atoloan-rate-sheets-uat}
 data:
-  ACCEPT_SHARED_SERVICE_TOKEN: "false"
+  AUTH_ISSUER: "https://auth.uat.atoloan.com"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -116,14 +115,13 @@ spec:
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
-metadata: {name: bank-finder-secrets, namespace: atoloan-bank-finder-uat}
+metadata: {name: bank-finder-client, namespace: atoloan-bank-finder-uat}
 spec:
   refreshInterval: 1h
   secretStoreRef: {name: secret-store, kind: ClusterSecretStore}
-  target: {name: bank-finder-secrets, creationPolicy: Owner}
+  target: {name: bank-finder-client, creationPolicy: Owner}
   data:
-    - {secretKey: TOKEN_FROM_DEALER_HUB, remoteRef: {key: atoloan/uat/service-tokens, property: DEALER_HUB_TO_BANK_FINDER}}
-    - {secretKey: TOKEN_TO_DEALER_HUB, remoteRef: {key: atoloan/uat/service-tokens, property: BANK_FINDER_TO_DEALER_HUB}}
+    - {secretKey: AUTH_CLIENT_SECRET, remoteRef: {key: atoloan/uat/auth, property: BANK_FINDER_CLIENT_SECRET}}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -138,7 +136,7 @@ data:
   AUTH_MODE: "token"
   AUTH_ISSUER: "https://auth.uat.atoloan.com"
   AUTH_AUDIENCE: "atoloans-api"
-  ACCEPT_SHARED_SERVICE_TOKEN: "false"
+  AUTH_CLIENT_ID: "bank-finder"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -159,7 +157,7 @@ spec:
             - configMapRef: {name: atoloan-bank-finder-config}
             - secretRef: {name: postgres}
             - secretRef: {name: sevencredit}
-            - secretRef: {name: bank-finder-secrets}
+            - secretRef: {name: bank-finder-client}
           readinessProbe: {httpGet: {path: /health/db, port: http}, periodSeconds: 10}
           livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 30}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -210,17 +208,13 @@ spec:
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
-metadata: {name: dealer-hub-tokens, namespace: atoloan-dealer-hub-uat}
+metadata: {name: dealer-hub-client, namespace: atoloan-dealer-hub-uat}
 spec:
   refreshInterval: 1h
   secretStoreRef: {name: secret-store, kind: ClusterSecretStore}
-  target: {name: dealer-hub-tokens, creationPolicy: Owner}
+  target: {name: dealer-hub-client, creationPolicy: Owner}
   data:
-    - {secretKey: TOKEN_TO_BACKEND, remoteRef: {key: atoloan/uat/service-tokens, property: DEALER_HUB_TO_BACKEND}}
-    - {secretKey: TOKEN_TO_BANK_FINDER, remoteRef: {key: atoloan/uat/service-tokens, property: DEALER_HUB_TO_BANK_FINDER}}
-    - {secretKey: TOKEN_FROM_BANK_FINDER, remoteRef: {key: atoloan/uat/service-tokens, property: BANK_FINDER_TO_DEALER_HUB}}
-    - {secretKey: TOKEN_FROM_AUTH, remoteRef: {key: atoloan/uat/auth, property: TOKEN_AUTH_TO_DEALER_HUB}}
-    - {secretKey: TOKEN_TO_AUTH, remoteRef: {key: atoloan/uat/auth, property: TOKEN_DEALER_HUB_TO_AUTH}}
+    - {secretKey: AUTH_CLIENT_SECRET, remoteRef: {key: atoloan/uat/auth, property: DEALER_HUB_CLIENT_SECRET}}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -234,7 +228,7 @@ data:
   AUTH_MODE: "token"
   AUTH_ISSUER: "https://auth.uat.atoloan.com"
   AUTH_AUDIENCE: "atoloans-dealer-api"
-  ACCEPT_SHARED_SERVICE_TOKEN: "false"
+  AUTH_CLIENT_ID: "dealer-hub"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -254,7 +248,7 @@ spec:
           envFrom:
             - configMapRef: {name: atoloan-dealer-hub-config}
             - secretRef: {name: dealer-hub}
-            - secretRef: {name: dealer-hub-tokens}
+            - secretRef: {name: dealer-hub-client}
           readinessProbe: {httpGet: {path: /hello, port: http}, periodSeconds: 10}
           livenessProbe: {httpGet: {path: /hello, port: http}, periodSeconds: 30}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -334,8 +328,8 @@ spec:
         paths:
           - {path: /, pathType: Prefix, backend: {service: {name: atoloan-dealer-ui, port: {number: 80}}}}
 ---
-# atoloan-api (backend-aws-uat.yaml reads it with envFrom): its service tokens.
-# Sign-in codes are atoloans-auth's alone now: no CUSTOMER_AUTH_SECRET or Turnstile here.
+# atoloan-api (backend-aws-uat.yaml reads it with envFrom): its own Hydra client secret,
+# for service tokens to rate-sheets (auth plan step 4).
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata: {name: atoloan-api-auth, namespace: atoloan-backend-uat}
@@ -344,5 +338,4 @@ spec:
   secretStoreRef: {name: secret-store, kind: ClusterSecretStore}
   target: {name: atoloan-api-auth, creationPolicy: Owner}
   data:
-    - {secretKey: TOKEN_FROM_DEALER_HUB, remoteRef: {key: atoloan/uat/service-tokens, property: DEALER_HUB_TO_BACKEND}}
-    - {secretKey: TOKEN_TO_RATE_SHEETS, remoteRef: {key: atoloan/uat/service-tokens, property: BACKEND_TO_RATE_SHEETS}}
+    - {secretKey: AUTH_CLIENT_SECRET, remoteRef: {key: atoloan/uat/auth, property: ATOLOAN_API_CLIENT_SECRET}}

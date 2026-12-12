@@ -181,3 +181,69 @@ kubectl -n atoloan-backend-<env> get externalsecret     # uat: openai, anthropic
 kubectl -n atoloan-backend-<env> delete externalsecret atoloan-openai-secret atoloan-sevencredit-secret
 kubectl -n atoloan-backend-uat delete externalsecret atoloan-anthropic-secret   # uat only
 ```
+
+## 10. Service tokens (auth plan step 4)
+
+Services stop sharing fixed tokens. Each is a Hydra client and calls the others with 5-minute
+tokens from `https://auth.<domain>/oauth2/token`, scoped to exactly what the call needs. When
+dealer-hub calls for a dealer, it also forwards that dealer's own token
+(`X-Dealer-Access-Token`), and the target takes `dealer_id` only from it.
+
+Old and new images can't talk to each other: an old dealer-hub sends `X-Service-Token`, and a new
+bank-finder only accepts Hydra tokens. So these five go out together:
+- atoloans-auth;
+- atoloan-api;
+- rate-sheets;
+- bank-finder;
+- dealer-hub.
+
+Expect a minute of failed service calls while the pods roll.
+
+1. `terraform apply` in `infrastructure/<env>` adds the four client secrets to
+   `atoloan/<env>/auth`. Then resync:
+   `kubectl -n atoloan-auth-<env> annotate externalsecret auth-secrets force-sync=$(date +%s) --overwrite`
+2. Build and push all five images from `auth` (§3 commands; atoloans-auth as in
+   `auth-template/ROLLOUT.md` §4). They pin `atoloans-auth-client` tag `client-v0.3.0`.
+3. Register the service clients. A Job can't be updated in place, so delete it first:
+
+   ```bash
+   kubectl -n atoloan-auth-<env> delete job hydra-setup --ignore-not-found
+   kubectl apply -f k8s/aws-<env>/auth-aws-<env>.yaml
+   kubectl -n atoloan-auth-<env> wait --for=condition=complete job/hydra-setup --timeout=5m
+   ```
+
+4. Roll out the services:
+
+   ```bash
+   kubectl apply -f k8s/aws-<env>/services-aws-<env>.yaml -f k8s/aws-<env>/backend-aws-<env>.yaml
+   for d in atoloan-rate-sheets-<env>/atoloan-rate-sheets atoloan-bank-finder-<env>/atoloan-bank-finder \
+            atoloan-dealer-hub-<env>/atoloan-dealer-hub atoloan-backend-<env>/atoloan-api atoloan-auth-<env>/atoloans-auth; do
+     kubectl -n ${d%/*} rollout restart deploy/${d#*/}; kubectl -n ${d%/*} rollout status deploy/${d#*/}
+   done
+   ```
+
+5. Check:
+   - a dealer soft pull (dealer-hub → bank-finder → dealer-hub);
+   - a rate sheet upload (dealer-hub → atoloan-api → rate-sheets);
+   - the dealers' admin pages (dealer-hub → atoloan-api);
+   - dealer sign-in (atoloans-auth → dealer-hub);
+   - a password change (dealer-hub → atoloans-auth).
+
+   Each target logs `service call from <client>`.
+   `kubectl logs -A --since=10m | grep -i 'token for .* refused'` shows any scope Hydra refused.
+6. The secrets renamed in `services-aws-<env>.yaml` leave their old ExternalSecrets behind. Delete
+   them:
+
+   ```bash
+   kubectl -n atoloan-dealer-hub-<env> delete externalsecret dealer-hub-tokens
+   kubectl -n atoloan-bank-finder-<env> delete externalsecret bank-finder-secrets
+   ```
+
+7. Once nothing older runs, delete the step 1 tokens in Terraform:
+   - the `service_tokens_<env>` resources in `services-<env>.tf`;
+   - `TOKEN_AUTH_TO_DEALER_HUB` and `TOKEN_DEALER_HUB_TO_AUTH` in `auth-<env>.tf`.
+
+   Then `terraform apply`.
+
+Rollback: deploy all five previous images together. They still find their old tokens until
+step 7.

@@ -8,7 +8,8 @@
 #   REVOKE ALL ON DATABASE dealerhub FROM PUBLIC;
 # dealer-hub creates its own tables at startup.
 
-# One token per caller -> target pair: the caller sends it, the target checks it
+# One token per caller -> target pair (step 1). Unused once step 4's service tokens run:
+# delete this secret after that rollout (k8s/SWITCHOVER.md §10)
 resource "random_password" "service_tokens_uat" {
   for_each = toset([
     "dealer_hub_to_backend",

@@ -127,8 +127,10 @@ data:
   HYDRA_ADMIN_URL: "http://hydra-admin:4445"
   CUSTOMER_CLIENTS: "customer-web"
   DEALER_CLIENTS: "dealer-web"
-  # dealer-hub isn't deployed in uat yet; dealer sign-in answers "unavailable" until it is
   DEALER_HUB_URL: "http://atoloan-dealer-hub.atoloan-dealer-hub-uat.svc.cluster.local"
+  # Service tokens (auth plan step 4): Hydra's token endpoint and keys, through the ingress
+  AUTH_ISSUER: "https://auth.uat.atoloan.com"
+  AUTH_CLIENT_ID: "atoloans-auth"
   SES_FROM_EMAIL: "no-reply@atoloans.com"
   AWS_REGION: "us-east-2"
 ---
@@ -154,9 +156,8 @@ spec:
             - secretRef: {name: turnstile-secret, optional: true}
           env:
             - {name: CUSTOMER_AUTH_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: CUSTOMER_AUTH_SECRET}}}
-            - {name: TOKEN_TO_DEALER_HUB, valueFrom: {secretKeyRef: {name: auth-secrets, key: TOKEN_AUTH_TO_DEALER_HUB}}}
-            # dealer-hub ending a dealer's sessions (POST /internal/dealers/{id}/revoke-sessions)
-            - {name: TOKEN_FROM_DEALER_HUB, valueFrom: {secretKeyRef: {name: auth-secrets, key: TOKEN_DEALER_HUB_TO_AUTH}}}
+            # its own Hydra client: service tokens for dealer-hub's /internal/auth
+            - {name: AUTH_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: ATOLOANS_AUTH_CLIENT_SECRET}}}
           readinessProbe: {httpGet: {path: /health/ready, port: http}, periodSeconds: 10}
           livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 30}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -195,6 +196,11 @@ spec:
             - {name: DEALER_WEB_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: DEALER_WEB_CLIENT_SECRET}}}
             - {name: DEALER_WEB_REDIRECT_URI, value: "https://dealer-api.uat.atoloan.com/oauth2/callback"}
             - {name: DEALER_WEB_POST_LOGOUT_URI, value: "https://dealer.uat.atoloan.com/"}
+            # the services' own clients (client credentials, auth plan step 4)
+            - {name: ATOLOAN_API_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: ATOLOAN_API_CLIENT_SECRET}}}
+            - {name: DEALER_HUB_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: DEALER_HUB_CLIENT_SECRET}}}
+            - {name: BANK_FINDER_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: BANK_FINDER_CLIENT_SECRET}}}
+            - {name: ATOLOANS_AUTH_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: ATOLOANS_AUTH_CLIENT_SECRET}}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 128Mi}}
 ---
