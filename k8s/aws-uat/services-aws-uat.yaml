@@ -328,6 +328,53 @@ spec:
         paths:
           - {path: /, pathType: Prefix, backend: {service: {name: atoloan-dealer-ui, port: {number: 80}}}}
 ---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: atoloan-admin-frontend-uat
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atoloan-admin-ui, namespace: atoloan-admin-frontend-uat, labels: {app: atoloan-admin-ui}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: atoloan-admin-ui}}
+  template:
+    metadata: {labels: {app: atoloan-admin-ui}}
+    spec:
+      containers:
+        - name: atoloan-admin-ui
+          # Built with --build-arg VITE_API_URL=https://admin-api.uat.atoloan.com VITE_SITE=admin
+          image: gandhiforum3/atoloan-admin-ui:uat
+          imagePullPolicy: Always
+          ports: [{name: http, containerPort: 80}]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atoloan-admin-ui, namespace: atoloan-admin-frontend-uat}
+spec: {selector: {app: atoloan-admin-ui}, ports: [{name: http, port: 80, targetPort: http}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atoloan-admin-ui-ingress
+  namespace: atoloan-admin-frontend-uat
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls: [{hosts: [admin.uat.atoloan.com], secretName: atoloan-admin-ui-tls}]
+  rules:
+    - host: admin.uat.atoloan.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: atoloan-admin-ui, port: {number: 80}}}}
+---
 # atoloan-api (backend-aws-uat.yaml reads it with envFrom): its own Hydra client secret,
 # for service tokens to rate-sheets (auth plan step 4).
 apiVersion: external-secrets.io/v1

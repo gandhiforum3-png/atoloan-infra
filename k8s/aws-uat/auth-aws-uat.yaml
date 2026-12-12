@@ -127,6 +127,9 @@ data:
   HYDRA_ADMIN_URL: "http://hydra-admin:4445"
   CUSTOMER_CLIENTS: "customer-web"
   DEALER_CLIENTS: "dealer-web"
+  # Atoloan staff (auth plan step 5c): passkey-only sign-in, then the admin site
+  STAFF_CLIENTS: "staff-web"
+  ADMIN_SITE_URL: "https://admin.uat.atoloan.com"
   DEALER_HUB_URL: "http://atoloan-dealer-hub.atoloan-dealer-hub-uat.svc.cluster.local"
   # Service tokens (auth plan step 4): Hydra's token endpoint and keys, through the ingress
   AUTH_ISSUER: "https://auth.uat.atoloan.com"
@@ -196,6 +199,9 @@ spec:
             - {name: DEALER_WEB_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: DEALER_WEB_CLIENT_SECRET}}}
             - {name: DEALER_WEB_REDIRECT_URI, value: "https://dealer-api.uat.atoloan.com/oauth2/callback"}
             - {name: DEALER_WEB_POST_LOGOUT_URI, value: "https://dealer.uat.atoloan.com/"}
+            - {name: STAFF_WEB_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: STAFF_WEB_CLIENT_SECRET}}}
+            - {name: STAFF_WEB_REDIRECT_URI, value: "https://admin-api.uat.atoloan.com/oauth2/callback"}
+            - {name: STAFF_WEB_POST_LOGOUT_URI, value: "https://admin.uat.atoloan.com/"}
             # the services' own clients (client credentials, auth plan step 4)
             - {name: ATOLOAN_API_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: ATOLOAN_API_CLIENT_SECRET}}}
             - {name: DEALER_HUB_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: DEALER_HUB_CLIENT_SECRET}}}
@@ -368,6 +374,75 @@ kind: Service
 metadata: {name: oauth2-proxy-dealer, namespace: atoloan-auth-uat}
 spec: {selector: {app: oauth2-proxy-dealer}, ports: [{name: http, port: 80, targetPort: http}]}
 ---
+# oauth2-proxy for the admin (Atoloan staff) site (staff-web). Its /oauth2/ routes are on admin-api.uat.atoloan.com
+# (gateway-oauth2-routes, above); the routes in gateway-*.yaml ask its /oauth2/auth (auth-url).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: oauth2-proxy-staff, namespace: atoloan-auth-uat}
+data:
+  oauth2-proxy.cfg: |
+    provider = "oidc"
+    provider_display_name = "Atoloans Admin"
+    client_id = "staff-web"
+    oidc_issuer_url = "https://auth.uat.atoloan.com"
+    oidc_enabled_signing_algs = ["ES256"]
+    code_challenge_method = "S256"
+    scope = "openid offline_access email"
+    redirect_url = "https://admin-api.uat.atoloan.com/oauth2/callback"
+    skip_provider_button = true
+    email_domains = ["*"]
+    insecure_oidc_allow_unverified_email = true  # staff emails are set by staff; nothing is authorized by email
+    http_address = "0.0.0.0:4180"
+    reverse_proxy = true
+    trusted_proxy_ips = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]  # only ingress-nginx may set X-Forwarded-*
+    upstreams = ["static://202"]
+    session_store_type = "redis"
+    redis_connection_url = "redis://valkey:6379"
+    cookie_name = "__Host-atoloans-staff"
+    cookie_secure = true
+    cookie_httponly = true
+    cookie_samesite = "strict"
+    cookie_expire = "12h"
+    cookie_refresh = "4m"
+    pass_access_token = true
+    set_xauthrequest = true
+    set_authorization_header = false
+    pass_authorization_header = false
+    api_routes = ["^/"]
+    whitelist_domains = ["admin.uat.atoloan.com"]
+    backend_logout_url = "https://auth.uat.atoloan.com/oauth2/sessions/logout?id_token_hint={id_token}"
+    request_logging = false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: oauth2-proxy-staff, namespace: atoloan-auth-uat, labels: {app: oauth2-proxy-staff}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: oauth2-proxy-staff}}
+  template:
+    metadata: {labels: {app: oauth2-proxy-staff}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+          args: ["--config", "/etc/oauth2-proxy/oauth2-proxy.cfg"]
+          env:
+            - {name: OAUTH2_PROXY_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: STAFF_WEB_CLIENT_SECRET}}}
+            - {name: OAUTH2_PROXY_COOKIE_SECRET, valueFrom: {secretKeyRef: {name: auth-secrets, key: STAFF_PROXY_COOKIE_SECRET}}}
+          ports: [{name: http, containerPort: 4180}]
+          readinessProbe: {httpGet: {path: /ready, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /ping, port: http}, periodSeconds: 30}
+          volumeMounts: [{name: config, mountPath: /etc/oauth2-proxy, readOnly: true}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 96Mi}}
+      volumes: [{name: config, configMap: {name: oauth2-proxy-staff}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: oauth2-proxy-staff, namespace: atoloan-auth-uat}
+spec: {selector: {app: oauth2-proxy-staff}, ports: [{name: http, port: 80, targetPort: http}]}
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -416,6 +491,10 @@ spec:
       http:
         paths:
           - {path: /oauth2/, pathType: Prefix, backend: {service: {name: oauth2-proxy-dealer, port: {number: 80}}}}
+    - host: admin-api.uat.atoloan.com
+      http:
+        paths:
+          - {path: /oauth2/, pathType: Prefix, backend: {service: {name: oauth2-proxy-staff, port: {number: 80}}}}
 ---
 # Default deny, then only these: ingress-nginx -> Hydra public, atoloans-auth and the
 # proxies; atoloans-auth and the setup job -> Hydra admin; the proxies -> valkey.
@@ -428,7 +507,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: from-ingress-nginx, namespace: atoloan-auth-uat}
 spec:
-  podSelector: {matchExpressions: [{key: app, operator: In, values: [hydra, atoloans-auth, oauth2-proxy-customer, oauth2-proxy-dealer]}]}
+  podSelector: {matchExpressions: [{key: app, operator: In, values: [hydra, atoloans-auth, oauth2-proxy-customer, oauth2-proxy-dealer, oauth2-proxy-staff]}]}
   policyTypes: [Ingress]
   ingress:
     - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}}]
@@ -443,7 +522,7 @@ spec:
   ingress:
     - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [atoloans-auth, hydra-setup]}]}}]
       ports: [{port: 4445}]
-    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [oauth2-proxy-customer, oauth2-proxy-dealer]}]}}]
+    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [oauth2-proxy-customer, oauth2-proxy-dealer, oauth2-proxy-staff]}]}}]
       ports: [{port: 4444}]  # OIDC discovery, JWKS, token endpoint
 ---
 # dealer-hub -> atoloans-auth /internal (a password change or reset ends the dealer's
@@ -465,5 +544,5 @@ spec:
   podSelector: {matchLabels: {app: valkey}}
   policyTypes: [Ingress]
   ingress:
-    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [oauth2-proxy-customer, oauth2-proxy-dealer]}]}}]
+    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [oauth2-proxy-customer, oauth2-proxy-dealer, oauth2-proxy-staff]}]}}]
       ports: [{port: 6379}]

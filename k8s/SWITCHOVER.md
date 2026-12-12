@@ -247,3 +247,56 @@ Expect a minute of failed service calls while the pods roll.
 
 Rollback: deploy all five previous images together. They still find their old tokens until
 step 7.
+
+## 11. Staff sign-in and the admin site (auth plan step 5c)
+
+Atoloan staff stop signing in as "dealers with `is_admin`":
+- they get their own accounts and sign in with a passkey only;
+- they use the admin site at `https://admin.<domain>`;
+- its API is `https://admin-api.<domain>`: dealer-hub's `/admin/*`, behind a staff gateway.
+
+Dealer tokens no longer carry the admin role.
+
+1. **DNS and secrets:**
+   - UAT, by hand: A records `admin.uat.atoloan.com` and `admin-api.uat.atoloan.com` → the
+     ingress IP. Prod's records are in Terraform.
+   - Run `terraform apply`. It adds `STAFF_WEB_CLIENT_SECRET` and `STAFF_PROXY_COOKIE_SECRET` to
+     `atoloan/<env>/auth`. Then force a resync of `auth-secrets`, as in §10 step 1.
+2. **Images** (from `auth`; the Python ones pin `client-v0.4.0`):
+   - atoloan-api: its migrations add `auth_staff` and `auth_staff_invites`;
+   - atoloans-auth and dealer-hub;
+   - the dealer site, with no `VITE_SITE`;
+   - the admin site:
+
+     ```bash
+     docker build --build-arg VITE_SITE=admin --build-arg VITE_API_URL=https://admin-api.<domain> \
+       -t gandhiforum3/atoloan-admin-ui:<env> .                                  # atoloan-dealer-ui repo
+     ```
+3. **Roll out:**
+   - `backend-aws-<env>.yaml`: wait for its `db-migrate` init container to finish.
+   - `auth-aws-<env>.yaml`: delete and re-run the `hydra-setup` Job as in §10 step 3. This
+     registers `staff-web` and dealer-hub's new `staff:*` scopes, and starts `oauth2-proxy-staff`.
+   - `services-aws-<env>.yaml` and `gateway-admin-api-aws-<env>.yaml`.
+   - Restart atoloans-auth and dealer-hub.
+4. **The first staff accounts.** The people with `is_admin` today get invites:
+
+   ```bash
+   kubectl -n atoloan-dealer-hub-<env> exec deploy/atoloan-dealer-hub -- python scripts/legacy_admins.py > admins.csv
+   # check the list, then:
+   kubectl -n atoloan-auth-<env> exec -i deploy/atoloans-auth -- python scripts/create_staff.py --csv /dev/stdin < admins.csv
+   ```
+
+   Each person gets an email with a link that works once, for 72 hours, to create their passkey.
+   The script prints the links too, so you can hand one over another way if an email doesn't
+   arrive. After that they sign in at `https://admin.<domain>` and invite anyone else from its
+   Staff page.
+5. **Check:**
+   - a staff member signs in with their passkey and sees Lenders, Dealers, Applications, Customers
+     and Staff;
+   - a dealer's sign-in no longer shows any admin page;
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://dealer-api.<domain>/admin/dealers` from a
+     signed-in dealer browser session gives 401.
+6. **Afterwards:**
+   - when every staff member has a passkey, drop `dealer_users.is_admin` (a later dealer-hub
+     migration);
+   - deactivate any dealership that only existed for an admin login.
