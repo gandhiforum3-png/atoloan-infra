@@ -109,7 +109,7 @@ data:
     ttl: {{access_token: 5m, id_token: 5m, auth_code: 5m, refresh_token: 12h, authentication_session: 12h, login_consent_request: 30m}}
     oauth2:
       pkce: {{enforced: true}}
-      allowed_top_level_claims: [typ, email, dealer_id, dealer_role, roles]
+      allowed_top_level_claims: [typ, email, name, dealer_id, dealer_role, roles]
       mirror_top_level_claims: false
       expose_internal_errors: false
       grant: {{refresh_token: {{rotation_grace_period: 0s}}}}
