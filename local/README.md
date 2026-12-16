@@ -7,7 +7,8 @@ Every sign-in flow on this Mac, over trusted HTTPS, the same shape as the cluste
 | Customer site | https://loc.lvh.me |
 | Dealer site | https://dealer.loc.lvh.me |
 | Admin site (Atoloan staff) | https://admin.loc.lvh.me |
-| Sign-in pages (Hydra + atoloans-auth) | https://auth.loc.lvh.me |
+| Sign-in pages | dealers https://dealer.loc.lvh.me/signin, staff https://admin.loc.lvh.me/signin, customers https://auth.loc.lvh.me |
+| Hydra + atoloans-auth | https://auth.loc.lvh.me (dealers and staff only pass through it) |
 | APIs behind the gateways | https://api.loc.lvh.me, https://dealer-api.loc.lvh.me, https://admin-api.loc.lvh.me |
 
 `*.lvh.me` is public DNS that points at 127.0.0.1. If your network blocks that (some routers

@@ -163,10 +163,16 @@ def _server(host: str, body: str) -> str:
 """
 
 
-def _static(host: str, root: str) -> str:
+def _static(host: str, root: str, extra: str = "") -> str:
     return _server(host, f"""  root /sites/{root};
   location / {{ try_files $uri /index.html; }}
-""")
+{extra}""")
+
+
+def _signin(upstream: str) -> str:
+    """The site's own sign-in address: /signin goes to atoloans-auth with the site's Host,
+    which serves its sign-in pages there (DEALER_SIGNIN_URL / STAFF_SIGNIN_URL)."""
+    return _plain("/signin", upstream, exact=True, body="64k") + _plain("/signin/", upstream, body="64k")
 
 
 def nginx() -> str:
@@ -185,8 +191,8 @@ def nginx() -> str:
         _server(f"admin-api.{D}", _auth_location("staff") + _plain("/oauth2/", "http://oauth2-proxy-staff:4180")
                 + _gated("/admin/", "staff", admin, up["dealer-hub"])),
         _static(D, "customer"),
-        _static(f"dealer.{D}", "dealer"),
-        _static(f"admin.{D}", "admin"),
+        _static(f"dealer.{D}", "dealer", _signin(up["auth"])),
+        _static(f"admin.{D}", "admin", _signin(up["auth"])),
     ]
     return ("events {}\nhttp {\n  include /etc/nginx/mime.types;\n  resolver 127.0.0.11 valid=10s;\n"
             "  server_names_hash_bucket_size 128;\n  proxy_buffer_size 16k;\n  proxy_buffers 8 16k;\n"
@@ -221,7 +227,12 @@ def service_envs(s: dict) -> dict[str, dict[str, str]]:
         "auth": {**common, "PGDATABASE": "atoloan_local", "HYDRA_ADMIN_URL": "http://127.0.0.1:4445",
                  "PUBLIC_URL": f"https://auth.{D}", "DEALER_HUB_URL": f"http://127.0.0.1:{PORTS['dealer-hub']}",
                  "AUTH_CLIENT_ID": "atoloans-auth", "AUTH_CLIENT_SECRET": s["ATOLOANS_AUTH_CLIENT_SECRET"],
-                 "ADMIN_SITE_URL": f"https://admin.{D}", "CUSTOMER_AUTH_SECRET": s["CUSTOMER_AUTH_SECRET"],
+                 "ADMIN_SITE_URL": f"https://admin.{D}",
+                 # Dealers and staff sign in on their site's address, never seeing auth.<domain>;
+                 # passkeys then belong to the domain all three share
+                 "DEALER_SIGNIN_URL": f"https://dealer.{D}/signin", "STAFF_SIGNIN_URL": f"https://admin.{D}/signin",
+                 "WEBAUTHN_RP_ID": D,
+                 "CUSTOMER_AUTH_SECRET": s["CUSTOMER_AUTH_SECRET"],
                  "TURNSTILE_SITE_KEY": "", "TURNSTILE_SECRET_KEY": "", "SES_FROM_EMAIL": ""},
         # hydra_keys.py + hydra_clients.py (registration, run by up.sh). Hydra v26 requires a
         # post-logout URI to share scheme, host and port with one of the client's redirect URIs,
