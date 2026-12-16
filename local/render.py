@@ -207,6 +207,9 @@ def service_envs(s: dict) -> dict[str, dict[str, str]]:
         "bank-finder": {**common, "PGDATABASE": "atoloan_local", "CORS_ORIGINS": f"https://{D}",
                         "AUTH_CLIENT_ID": "bank-finder", "AUTH_CLIENT_SECRET": s["BANK_FINDER_CLIENT_SECRET"],
                         "DEALER_HUB_BASE_URL": f"http://127.0.0.1:{PORTS['dealer-hub']}", "SEVENCREDIT_ENV": "test",
+                        # Testing re-uses 700Credit's fixed test applicants, so the 3-a-day cap trips at once.
+                        # The bank finder honours this only with SEVENCREDIT_ENV=test (never real pulls).
+                        "SKIP_PULL_LIMITS": "true",
                         **{k: v for k, v in passthrough.items() if k.startswith("SEVENCREDIT_")}},
         "dealer-hub": {**common, "PGDATABASE": "dealerhub_local",
                        "CORS_ORIGINS": f"https://dealer.{D},https://admin.{D}",
