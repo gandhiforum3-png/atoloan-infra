@@ -239,13 +239,16 @@ spec:
             - {{name: HYDRA_ADMIN_URL, value: "http://hydra-admin:4445"}}
             - {{name: CUSTOMER_WEB_CLIENT_SECRET, valueFrom: {{secretKeyRef: {{name: auth-secrets, key: CUSTOMER_WEB_CLIENT_SECRET}}}}}}
             - {{name: CUSTOMER_WEB_REDIRECT_URI, value: "https://api.{domain}/oauth2/callback"}}
-            - {{name: CUSTOMER_WEB_POST_LOGOUT_URI, value: "https://{site}/"}}
+            # Hydra v26 only takes a post-logout URI on a redirect URI's scheme, host and port, so these
+            # are the API hosts. Unused in practice: oauth2-proxy ends the Hydra session server-side and
+            # sends the browser back to the site itself (its sign_out ?rd=).
+            - {{name: CUSTOMER_WEB_POST_LOGOUT_URI, value: "https://api.{domain}/"}}
             - {{name: DEALER_WEB_CLIENT_SECRET, valueFrom: {{secretKeyRef: {{name: auth-secrets, key: DEALER_WEB_CLIENT_SECRET}}}}}}
             - {{name: DEALER_WEB_REDIRECT_URI, value: "https://dealer-api.{domain}/oauth2/callback"}}
-            - {{name: DEALER_WEB_POST_LOGOUT_URI, value: "https://dealer.{domain}/"}}
+            - {{name: DEALER_WEB_POST_LOGOUT_URI, value: "https://dealer-api.{domain}/"}}
             - {{name: STAFF_WEB_CLIENT_SECRET, valueFrom: {{secretKeyRef: {{name: auth-secrets, key: STAFF_WEB_CLIENT_SECRET}}}}}}
             - {{name: STAFF_WEB_REDIRECT_URI, value: "https://admin-api.{domain}/oauth2/callback"}}
-            - {{name: STAFF_WEB_POST_LOGOUT_URI, value: "https://admin.{domain}/"}}
+            - {{name: STAFF_WEB_POST_LOGOUT_URI, value: "https://admin-api.{domain}/"}}
             # the services' own clients (client credentials, auth plan step 4)
             - {{name: ATOLOAN_API_CLIENT_SECRET, valueFrom: {{secretKeyRef: {{name: auth-secrets, key: ATOLOAN_API_CLIENT_SECRET}}}}}}
             - {{name: DEALER_HUB_CLIENT_SECRET, valueFrom: {{secretKeyRef: {{name: auth-secrets, key: DEALER_HUB_CLIENT_SECRET}}}}}}
